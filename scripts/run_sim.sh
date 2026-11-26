@@ -5,13 +5,17 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PREFIX=${SWARM_PREFIX:-$HOME/.local/share/two_drone_search}
 RUN=${SWARM_RUN_DIR:-$ROOT/run}
 HEADLESS=0
+JETSON=0
+camera_rate=10
+if [[ ${1:-} == --jetson ]]; then JETSON=1; HEADLESS=1; camera_rate=5; shift; fi
 [[ ${1:-} != --headless ]] || { HEADLESS=1; shift; }
-[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless]\n' >&2; exit 2; }
+[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --jetson]\n' >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf 'Run on Ubuntu Linux, not native Windows.\n' >&2; exit 1; }
 [[ -f /opt/ros/humble/setup.bash ]] || { printf 'ROS 2 Humble missing.\n' >&2; exit 1; }
 # ROS setup files are not nounset-safe.
 set +u
 source /opt/ros/humble/setup.bash
+[[ ! -f $PREFIX/bridge/install/local_setup.bash ]] || source "$PREFIX/bridge/install/local_setup.bash"
 [[ ! -f $PREFIX/venv/bin/activate ]] || source "$PREFIX/venv/bin/activate"
 set -u
 for tool in gz ros2 setsid flock mavproxy.py python3; do command -v "$tool" >/dev/null || { printf 'Missing %s\n' "$tool" >&2; exit 1; }; done
@@ -28,11 +32,16 @@ export GZ_SIM_RESOURCE_PATH="$RUN/models:${GZ_SIM_RESOURCE_PATH:-}"
 # Lock before generating resources, so another launch cannot rewrite live models.
 exec 9>"$RUN/launcher.lock"
 flock -n 9 || { printf 'Another launcher owns %s\n' "$RUN" >&2; exit 1; }
-python3 "$ROOT/sim/generate_world.py" --upstream "$PREFIX/sources/ardupilot_gazebo" --output "$RUN"
+python3 "$ROOT/sim/generate_world.py" --upstream "$PREFIX/sources/ardupilot_gazebo" --output "$RUN" --camera-rate "$camera_rate"
 mkdir -p "$RUN/logs" "$RUN/sitl_1" "$RUN/sitl_2"
 pids=()
+mission_pid=
 cleanup() {
   trap - EXIT INT TERM
+  if [[ -n $mission_pid ]]; then
+    kill -TERM "$mission_pid" 2>/dev/null || true
+    wait "$mission_pid" 2>/dev/null || true
+  fi
   for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
   # Give all groups a bounded graceful shutdown, then reap every leader.
   sleep 2
@@ -52,9 +61,14 @@ start() {
 gzargs=(sim -r -v 3 "$RUN/search.sdf")
 if [[ $HEADLESS == 1 ]]; then gzargs=(sim -s -r --headless-rendering -v 3 "$RUN/search.sdf"); fi
 start gazebo "$ROOT" gz "${gzargs[@]}"
+bridge_topics=('/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock')
+bridge_qos=(--ros-args -r __node:=swarm_bridge)
 for i in 0 1; do
-  n=$((i+1)); port=$((5760+10*i)); fdm=$((9002+10*i)); udp=$((14550+10*i))
+  n=$((i+1)); port=$((5760+10*i)); fdm=$((9002+10*i))
   start "sitl_$n" "$RUN/sitl_$n" "$BIN" -S --model JSON -I"$i" --sysid "$n" --speedup 1 --sim-address=127.0.0.1 --sim-port-out "$fdm" --serial0 "tcp:$port" --home=-35.363262,149.165237,584,0 --defaults "$AP/Tools/autotest/default_params/copter.parm,$AP/Tools/autotest/default_params/gazebo-iris.parm"
+done
+for i in 0 1; do
+  n=$((i+1)); port=$((5760+10*i)); udp=$((14550+10*i))
   # TCP connection test has a wall-time deadline (SITL may await Gazebo).
   python3 - "$port" <<'PY'
 import socket, sys, time
@@ -69,16 +83,40 @@ else:
     raise SystemExit('SITL TCP startup timeout; inspect run/logs')
 PY
   start "mavproxy_$n" "$RUN/sitl_$n" mavproxy.py --master "tcp:127.0.0.1:$port" --out "udp:127.0.0.1:$udp" --non-interactive --default-modules=link --streamrate=10
-  # '[' means Gazebo -> ROS only. Explicit rclcpp overrides implement SensorDataQoS.
-  start "image_bridge_$n" "$ROOT" ros2 run ros_gz_bridge parameter_bridge "/drone_$n/camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image" --ros-args -r "__node:=drone_${n}_image_bridge" \
-    -p "qos_overrides./drone_$n/camera/image_raw.publisher.reliability:=best_effort" \
-    -p "qos_overrides./drone_$n/camera/image_raw.publisher.durability:=volatile" \
-    -p "qos_overrides./drone_$n/camera/image_raw.publisher.history:=keep_last" \
-    -p "qos_overrides./drone_$n/camera/image_raw.publisher.depth:=5"
- done
-start clock_bridge "$ROOT" ros2 run ros_gz_bridge parameter_bridge '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' --ros-args -r __node:=swarm_clock_bridge
+  topic="/drone_$n/camera/image_raw"
+  bridge_topics+=("$topic@sensor_msgs/msg/Image[gz.msgs.Image")
+  bridge_qos+=(-p "qos_overrides.$topic.publisher.reliability:=best_effort"
+               -p "qos_overrides.$topic.publisher.depth:=1")
+done
+bridge_prefix=$(ros2 pkg prefix ros_gz_bridge)
+start bridge "$ROOT" "$bridge_prefix/lib/ros_gz_bridge/parameter_bridge" "${bridge_topics[@]}" "${bridge_qos[@]}"
+if (( JETSON )); then
+  start vision "$ROOT" python -m swarm_vision --backend tflite --model "$PREFIX/models/efficientdet_lite0.tflite" \
+    --shared-detector --threads 1 --rate-hz 3
+  # Check actual deliveries before the coordinator starts its flight watchdogs.
+  for topic in /clock /drone_{1,2}/camera/image_raw; do
+    field=width
+    msg_type=sensor_msgs/msg/Image
+    if [[ $topic == /clock ]]; then field=clock; msg_type=rosgraph_msgs/msg/Clock; fi
+    timeout 120 ros2 topic echo "$topic" "$msg_type" --no-daemon --once --field "$field" \
+      --qos-reliability best_effort >/dev/null || { echo "Timed out waiting for $topic; see $RUN/logs" >&2; exit 1; }
+  done
+  for pid in "${pids[@]}"; do
+    kill -0 "$pid" || { echo "A simulator component exited during startup; see $RUN/logs" >&2; exit 1; }
+  done
+  start mission "$ROOT" python -m swarm_search run
+  mission_pid=${pids[-1]}
+  unset 'pids[-1]'
+  printf 'Mission started. Dashboard http://127.0.0.1:8080/ | Ctrl-C requests landing.\n'
+fi
 printf 'Simulation processes started (not proof of healthy flight). Ctrl-C to stop. Logs: %s/logs\n' "$RUN"
 while :; do
+  if [[ -n $mission_pid ]] && ! kill -0 "$mission_pid" 2>/dev/null; then
+    result=0
+    wait "$mission_pid" || result=$?
+    mission_pid=
+    exit "$result"
+  fi
   for pid in "${pids[@]}"; do
     if ! kill -0 "$pid" 2>/dev/null; then
       printf 'Child %s exited; stopping owned process groups. Check logs.\n' "$pid" >&2

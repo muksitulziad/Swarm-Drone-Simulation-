@@ -3,20 +3,41 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PREFIX=${SWARM_PREFIX:-$HOME/.local/share/two_drone_search}
-JOBS=${JOBS:-2}
+JOBS=${JOBS:-1}
 PLUGIN_REF=f116b03552d05c8d0b0bed5ed67033a1183121d1
 AP_REF=2a3dc4b7bf2507120f7378a7b2fde73185e0c325
+BRIDGE_REF=5a0f89660b5957a776c4f532ce89671015d59cab
 if [[ $(uname -s) != Linux ]]; then printf 'Requires Ubuntu 22.04 Linux (Jetson arm64 or amd64).\n' >&2; exit 1; fi
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || { printf 'Requires Ubuntu 22.04.\n' >&2; exit 1; }
 if [[ ${1:-} == --install-deps ]]; then
-  if dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | grep -E '^ii  (ros-humble-ros-gz($|[^h])|ros-humble-ros-ign|gazebo11)' ; then
-    printf 'Conflicting default Humble/Fortress or Classic packages found. Resolve manually; no packages removed.\n' >&2; exit 1
+  sudo apt-get update
+  sudo apt-get -y --no-remove install ca-certificates curl software-properties-common
+  sudo add-apt-repository -y universe
+  if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1; then
+    release=$(curl -fsSL https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/ros2-apt-source.deb"; rmdir "$tmp"' EXIT
+    curl -fsSL "https://github.com/ros-infrastructure/ros-apt-source/releases/download/$release/ros2-apt-source_${release}.jammy_all.deb" -o "$tmp/ros2-apt-source.deb"
+    sudo dpkg -i "$tmp/ros2-apt-source.deb"
+  fi
+  if ! apt-cache show gz-harmonic >/dev/null 2>&1; then
+    curl -fsSL https://packages.osrfoundation.org/gazebo.gpg | sudo tee /usr/share/keyrings/two-drone-gazebo.gpg >/dev/null
+    printf 'deb [arch=%s signed-by=/usr/share/keyrings/two-drone-gazebo.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable jammy main\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/two-drone-gazebo.list >/dev/null
   fi
   sudo apt-get update
-  packages=(git build-essential cmake pkg-config python3-dev python3-venv python3-pip python3-lxml python3-empy python3-numpy python3-yaml python3-future python3-pexpect ccache g++ gawk rapidjson-dev libgz-sim8-dev libopencv-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gz-harmonic ros-humble-ros-gzharmonic)
+  packages=(git build-essential cmake pkg-config python3-dev python3-venv python3-pip python3-lxml python3-empy python3-numpy python3-yaml python3-future python3-pexpect ccache g++ gawk rapidjson-dev libgz-sim8-dev libopencv-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gz-harmonic ros-humble-ros-base)
+  packages+=(libtool libxml2-dev libxslt1-dev python3-setuptools python3-pyparsing python3-psutil)
+  if apt-cache show ros-humble-ros-gzharmonic-bridge >/dev/null 2>&1; then
+    packages+=(ros-humble-ros-gzharmonic-bridge)
+  else
+    packages+=(python3-colcon-common-extensions libgz-transport13-dev libgz-msgs10-dev ros-humble-ament-cmake ros-humble-rosidl-default-generators)
+    for dep in actuator-msgs gps-msgs vision-msgs geometry-msgs nav-msgs rclcpp-components rosgraph-msgs sensor-msgs std-msgs tf2-msgs trajectory-msgs yaml-cpp-vendor; do
+      packages+=("ros-humble-$dep")
+    done
+  fi
   # Never permit apt to solve dependencies by deleting existing packages.
-  sudo apt-get --no-remove install "${packages[@]}"
+  sudo apt-get -y --no-remove --no-install-recommends install "${packages[@]}"
 elif [[ $# -gt 0 ]]; then
   printf 'Usage: bash scripts/setup_jetson.sh [--install-deps]\n' >&2; exit 2
 fi
@@ -28,6 +49,9 @@ clone_pin() {
   if [[ ! -e $dest ]]; then
     git init "$dest"
     git -C "$dest" remote add origin "$url"
+  fi
+  if ! git -C "$dest" rev-parse --verify HEAD >/dev/null 2>&1; then
+    [[ $(git -C "$dest" remote get-url origin) == "$url" ]] || { echo "Unexpected source at $dest" >&2; exit 1; }
     git -C "$dest" fetch --depth 1 origin "$ref"
     git -C "$dest" checkout --detach FETCH_HEAD
   fi
@@ -39,13 +63,23 @@ clone_pin https://github.com/ArduPilot/ardupilot.git "$AP_REF" "$PREFIX/sources/
 git -C "$PREFIX/sources/ardupilot" submodule update --init --recursive --depth 1
 # Build only in this dedicated prefix, not an existing user ArduPilot installation.
 export GZ_VERSION=harmonic
-cmake -S "$PREFIX/sources/ardupilot_gazebo" -B "$PREFIX/plugin-build" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+set +u
+source /opt/ros/humble/setup.bash
+set -u
+if ! dpkg-query -W -f='${Status}' ros-humble-ros-gzharmonic-bridge 2>/dev/null | grep -Fxq 'install ok installed'; then
+  clone_pin https://github.com/gazebosim/ros_gz.git "$BRIDGE_REF" "$PREFIX/sources/ros_gz"
+  mkdir -p "$PREFIX/bridge"
+  (cd "$PREFIX/bridge" && CMAKE_BUILD_PARALLEL_LEVEL="$JOBS" MAKEFLAGS="-j$JOBS" colcon build \
+    --base-paths "$PREFIX/sources/ros_gz/ros_gz_interfaces" "$PREFIX/sources/ros_gz/ros_gz_bridge" \
+    --executor sequential --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release)
+fi
+cmake -S "$PREFIX/sources/ardupilot_gazebo" -B "$PREFIX/plugin-build" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$PREFIX/plugin-build" --target ArduPilotPlugin -j "$JOBS"
-if [[ ! -e $PREFIX/venv ]]; then python3 -m venv --system-site-packages "$PREFIX/venv"; fi
+if [[ ! -e $PREFIX/venv ]]; then /usr/bin/python3 -m venv --system-site-packages "$PREFIX/venv"; fi
 # ROS rclpy and cv_bridge remain visible through system-site-packages.
 source "$PREFIX/venv/bin/activate"
-python -m pip install -c "$ROOT/config/jetson-constraints.txt" 'numpy>=1.24,<2' 'empy==3.3.4' pexpect future lxml 'pymavlink==2.4.49' 'MAVProxy==1.8.71' 'opencv-python-headless<4.12'
+python -m pip install -c "$ROOT/config/jetson-constraints.txt" 'numpy>=1.24,<2' 'empy==3.3.4' pexpect future lxml dronecan 'pymavlink==2.4.49' 'MAVProxy==1.8.71' 'opencv-python-headless<4.12' tflite-runtime
 (cd "$PREFIX/sources/ardupilot" && ./waf configure --board sitl && ./waf copter -j "$JOBS")
 python -m pip install -c "$ROOT/config/jetson-constraints.txt" -e "$ROOT[flight,vision]"
-python "$ROOT/sim/generate_world.py" --upstream "$PREFIX/sources/ardupilot_gazebo" --output "$ROOT/run"
+python "$ROOT/scripts/download_detector.py" --output "$PREFIX/models/efficientdet_lite0.tflite" --verify-inference
 printf '\nBuild finished. Activate: source %q/venv/bin/activate\nLaunch: bash scripts/run_sim.sh --headless\n' "$PREFIX"

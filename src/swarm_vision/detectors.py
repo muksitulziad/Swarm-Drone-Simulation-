@@ -103,7 +103,7 @@ class TFLiteDetector:
     def detect(self, rgb):
         h,w = rgb.shape[:2]
         # Model's quantized image API accepts raw RGB uint8, NOT normalized floats.
-        image = self.cv2.resize(rgb, (320,320)).astype(np.uint8)[None,...]
+        image = self.cv2.resize(rgb, (320,320)).astype(np.uint8, copy=False)[None,...]
         self.interpreter.set_tensor(self.input['index'], image)
         self.interpreter.invoke()
         values = [dequantize(self.interpreter.get_tensor(d['index']), d) for d in self.outputs]

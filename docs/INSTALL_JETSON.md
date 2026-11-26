@@ -16,57 +16,9 @@ integrated or validated. Do not describe this as a flight model of that vehicle.
 
 ## Prerequisites and conflicts
 
-Use JetPack's native Ubuntu 22.04 aarch64 installation with working NVIDIA EGL /
-OpenGL drivers. ROS Humble must already be installed. A comparable Ubuntu 22.04
-amd64 workstation can run the same stack. Native Windows and a WSL installation
-without a configured Linux distribution cannot run it.
+For the automatic installation and full mission, follow the [8 GB Jetson quick start](../README.md#quick-start-on-an-8-gb-jetson). The board needs JetPack 6 / Ubuntu 22.04, functional NVIDIA EGL, internet, storage and sudo access. Setup uses one native build job by default and asks apt to preserve installed packages. An incompatible existing Gazebo installation may require resolving apt conflicts before retrying.
 
-Humble normally pairs with **Fortress**. Install the explicit non-default
-`ros-humble-ros-gzharmonic` pairing, NOT `ros-humble-ros-gz` or `ros-humble-ros-ign`.
-The Harmonic Humble package comes from the OSRF repository and can conflict with
-the default bridge packages and Gazebo Classic. The scripts do not uninstall or
-overwrite existing installations. Review `apt-get -s` output and resolve conflicts
-manually; retain another environment/container if you need Fortress. Existing
-unrelated ArduPilot installations are never used or changed.
-
-First add OSRF's repository, if not already configured (these are explicit
-administrator actions, not performed by the build-only script):
-
-```bash
-sudo apt-get update
-sudo apt-get install curl lsb-release gnupg
-# If these files already exist, inspect/reuse them instead of overwriting them.
-curl -fsSL https://packages.osrfoundation.org/gazebo.gpg -o "$HOME/gazebo.gpg"
-sudo install -m 0644 "$HOME/gazebo.gpg" /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
-printf 'deb [arch=%s signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable jammy main\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
-sudo apt-get update
-apt-get -s install gz-harmonic ros-humble-ros-gzharmonic
-```
-
-Official references:
-- <https://gazebosim.org/docs/harmonic/install_ubuntu/>
-- <https://gazebosim.org/docs/harmonic/ros_installation/>
-- <https://ardupilot.org/dev/docs/building-setup-linux.html>
-
-## Build and isolated Python environment
-
-From the repository root:
-
-```bash
-source /opt/ros/humble/setup.bash
-# Optional overrides: SWARM_PREFIX=/data/two_drone_search JOBS=2
-bash scripts/setup_jetson.sh --install-deps
-# Or omit --install-deps when dependencies were already provisioned.
-source "$HOME/.local/share/two_drone_search/venv/bin/activate"
-bash scripts/doctor.sh
-```
-
-`--install-deps` authorizes apt installation but uses `--no-remove` and rejects
-common conflicting bridge packages. No swap changes, global pip, `.bashrc` edits,
-`killall`, or writes to another ArduPilot checkout occur. Default build parallelism
-is **2** to reduce Jetson memory pressure. Ensure sufficient disk and cooling;
-if compilation is OOM-killed, retry `JOBS=1` after closing other applications.
-Do not change system swap or remove JetPack libraries to force the build.
+The installer adds the ROS and OSRF package sources if needed. On architectures without the Humble/Harmonic bridge binary, it builds the pinned ROS bridge and interface packages serially in the project prefix. The launcher sources that overlay automatically. To provision without starting a mission, run `bash scripts/setup_jetson.sh --install-deps`. To repeat the source builds on an already provisioned host, omit `--install-deps`.
 
 The dedicated prefix is `~/.local/share/two_drone_search`:
 - `sources/ardupilot`: pinned SITL source and `build/sitl/bin/arducopter`.
@@ -76,17 +28,7 @@ The dedicated prefix is `~/.local/share/two_drone_search`:
 
 `config/jetson-constraints.txt` keeps NumPy below 2 and OpenCV below 4.12 for the
 Python 3.10 Jetson/TFLite ABI. It is separate from development on Python 3.14.
-For actual inference install the detector runtime in this same environment:
-
-```bash
-python -m pip install -c config/jetson-constraints.txt tflite-runtime==2.14.0
-# Obtain the real EfficientDet model via scripts/download_detector.py; see detector docs.
-```
-
-TFLite runtime is optional to the simulator itself. If no aarch64/Python3.10 wheel
-is offered, do not fake inference; use the detector's documented supported
-runtime alternative. Do not run pip with sudo. ROS Python extensions require
-Ubuntu's Python 3.10, not a separately installed newer Python interpreter.
+The installer provisions TFLite Runtime, verifies the model checksum and invokes the model before finishing.
 
 ## Launch
 
@@ -125,7 +67,7 @@ The launcher directly runs the built `arducopter` with the same `copter.parm` +
 safe process-group cleanup. `--sim-port-out` explicitly selects each plugin port.
 Each MAVProxy owns one TCP master and one mission UDP endpoint. ROS images are
 bridged **Gazebo -> ROS only**, with explicit rclcpp QoS overrides for best-effort,
-volatile, keep-last depth 5 (SensorDataQoS). The clock has its own one-way bridge.
+volatile, keep-last depth 1. Both images and the clock share one bridge process.
 
 World is ENU: origins `(2,2)` and `(12,2)`, spawn body yaw `+pi/2` (north), humans
 `(5,9)` and `(15,14)`, base-station visual marker `(10,0.6)`. Ground spans exactly
@@ -137,7 +79,7 @@ ArduPilot EKF/home alignment must be checked before treating geographic reports
 as validated geolocation. The base station is a visible mast/console marker, not
 a Gazebo radio model; the mission radio simulation is a separate process.
 
-Each camera: 640x480 RGB, 10 Hz, horizontal FOV 80 degrees,
+Each camera: 640x480 RGB, 5 Hz with the Jetson launcher or 10 Hz with the manual launcher, horizontal FOV 80 degrees,
 body-relative pose `[0.18, 0, -0.04, 0, 0.6, 0]` (meters, radians). Gazebo camera
 looks along +X, +Y left, +Z up; positive pitch here points down 34.38 degrees.
 At 4 m altitude this observes humans ahead and on the ground rather than the

@@ -16,6 +16,8 @@ def build_parser():
     parser.add_argument('--confidence', type=float, default=.5)
     parser.add_argument('--max-frame-age', type=float, default=1.)
     parser.add_argument('--threads', type=int, default=2, help='TFLite CPU threads per camera')
+    parser.add_argument('--shared-detector', action='store_true',
+                        help='Process both camera streams serially with one detector allocation')
     parser.add_argument('--use-sim-time', action=argparse.BooleanOptionalAction, default=True)
     return parser
 
@@ -45,13 +47,16 @@ def main(argv=None):
     class VisionNode(Node):
         def __init__(self):
             super().__init__('swarm_vision', parameter_overrides=[Parameter('use_sim_time', value=args.use_sim_time)])
-            self.pool = ThreadPoolExecutor(max_workers=len(args.drone_ids), thread_name_prefix='vision')
+            workers = 1 if args.shared_detector else len(args.drone_ids)
+            self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='vision')
             self.pipelines = []
             self.publishers_by_drone = {}
             self.camera_subscriptions = []
             qos = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+            detector = None
             for drone,topic in zip(args.drone_ids,args.camera_topics):
-                detector = HOGDetector(args.confidence) if args.backend == 'hog' else TFLiteDetector(args.model,args.confidence,args.threads)
+                if detector is None or not args.shared_detector:
+                    detector = HOGDetector(args.confidence) if args.backend == 'hog' else TFLiteDetector(args.model,args.confidence,args.threads)
                 pipeline = Pipeline(drone, detector, self.pool, args.rate_hz,args.inference_delay,
                                     args.consecutive,args.max_frame_age)
                 self.pipelines.append(pipeline)

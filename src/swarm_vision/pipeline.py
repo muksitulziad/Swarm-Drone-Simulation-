@@ -14,7 +14,8 @@ class Pipeline:
     """At most one inference, one pending result, and one replaceable latest frame.
 
     All scheduling uses ROS time, including artificial delay. Inference runs on
-    an executor, never in a camera callback. Each instance owns its detector.
+    an executor, never in a camera callback. A single-worker executor can
+    serialize access to a detector shared by multiple camera pipelines.
     """
     def __init__(self, drone_id, detector, executor, hz=5., delay=.2,
                  consecutive=3, max_age=1., overlap=.25):

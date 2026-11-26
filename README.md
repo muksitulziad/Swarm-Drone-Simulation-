@@ -1,5 +1,22 @@
 # Two-drone cooperative human-search simulation
 
+## Quick start on an 8 GB Jetson
+
+Start with JetPack 6 (Ubuntu 22.04), working NVIDIA EGL drivers, an internet connection, writable storage for the source builds and a user account with sudo. On the Jetson:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/muksitulziad/Swarm-Drone-Simulation-.git
+cd Swarm-Drone-Simulation-
+bash scripts/jetson.sh
+```
+
+The first run configures the package repositories, installs ROS 2 Humble, Gazebo Harmonic and build tools, builds the autopilots and plugin, provisions the ROS bridge, and installs the Python runtime and verified detector model. It then starts the headless simulation and the simulated mission. Later runs use the same last command and reuse the installation. If apt reports a package conflict, setup stops before removing installed packages.
+
+Open **http://127.0.0.1:8080/** on the Jetson during the mission. Press **Ctrl-C** in the launcher to request landing before shutdown. Find process logs in `run/logs/` and delivered sightings in `logs/events.jsonl`.
+
+The Jetson profile builds with one job, runs one ROS bridge, renders each 640×480 camera at 5 Hz, and shares one single-threaded detector between both feeds. Actual memory use, frame rate and flight performance still need measurement on an 8 GB board.
+
 ROS 2 Humble · Gazebo Harmonic · ArduPilot ArduCopter SITL · host camera inference · simulated LoRa
 
 ## Status — read first
@@ -43,36 +60,9 @@ docs/ACCEPTANCE.md         required on-target checks
 docs/GITHUB.md             publishing and cloning instructions
 ```
 
-## 1. Install on the Jetson
+## Manual installation and detector setup
 
-Target **JetPack 6 / Ubuntu 22.04 / system Python 3.10 / ROS 2 Humble**. The same stack can be tested on an Ubuntu 22.04 desktop. A working GPU/EGL path is required even for headless camera rendering.
-
-Your earlier commands install Humble's default **Fortress** integration. This project intentionally uses **Harmonic** for the selected ArduPilot integration. Read [docs/INSTALL_JETSON.md](docs/INSTALL_JETSON.md) before changing packages. Add the documented OSRF apt repository and review its simulated installation. The setup script refuses common conflicts; it does **not** uninstall your existing stack or alter swap, `.bashrc`, or another ArduPilot checkout.
-
-After the repository/package prerequisites in that document are resolved:
-
-```bash
-cd two-drone-search-sim  # or the extracted folder containing this README
-source /opt/ros/humble/setup.bash
-bash scripts/setup_jetson.sh --install-deps
-source "$HOME/.local/share/two_drone_search/venv/bin/activate"
-bash scripts/doctor.sh
-```
-
-This fetches exact source revisions into a dedicated prefix, builds the ArduPilot plugin and SITL, installs this project in a Python3.10 system-site-packages venv, and generates the world. Build jobs default to 2; use `JOBS=1` if memory is constrained. First setup requires Internet and potentially substantial source/build disk space.
-
-## 2. Prepare the neural detector
-
-In the same venv:
-
-```bash
-python -m pip install -c config/jetson-constraints.txt tflite-runtime==2.14.0
-python scripts/download_detector.py --verify-inference
-```
-
-The downloader retrieves the official quantized EfficientDet-Lite0 file and verifies its SHA-256. Never proceed with a failed model/runtime check. If a compatible runtime wheel is unavailable, consult [docs/PERCEPTION.md](docs/PERCEPTION.md); do not blindly change your Jetson's NumPy ABI.
-
-For a no-download classical baseline, use `--backend hog` instead. This has significant aerial-view limitations and may produce no detections.
+The quick start above installs and launches everything together. To separate installation from launch, run `bash scripts/setup_jetson.sh --install-deps`. The installer provisions the model at `~/.local/share/two_drone_search/models/efficientdet_lite0.tflite`. The following three-terminal workflow is for running the components individually.
 
 ## 3. Start the simulation (three terminals)
 
@@ -97,7 +87,7 @@ Wait for live `/clock`, both camera streams and both autopilots. The launcher re
 
 ```bash
 python -m swarm_vision --backend tflite \
-  --model models/efficientdet_lite0.tflite \
+  --model "$HOME/.local/share/two_drone_search/models/efficientdet_lite0.tflite" \
   --rate-hz 5 --inference-delay 0.2 --consecutive 3 \
   --confidence 0.5 --threads 2 --use-sim-time
 ```

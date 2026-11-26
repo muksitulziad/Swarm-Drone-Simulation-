@@ -51,7 +51,7 @@ def write_xml(root, path):
     ET.ElementTree(root).write(path, encoding='utf-8', xml_declaration=True)
 
 
-def generate(output, upstream, humans):
+def generate(output, upstream, humans, camera_rate=10):
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     models = output / 'models'
@@ -77,7 +77,7 @@ def generate(output, upstream, humans):
         sensor = element(body.find("link[@name='base_link']"), 'sensor', name='search_camera', type='camera')
         element(sensor, 'pose', '0.18 0 -0.04 0 0.6 0')
         element(sensor, 'always_on', 'true')
-        element(sensor, 'update_rate', '10')
+        element(sensor, 'update_rate', str(camera_rate))
         element(sensor, 'topic', f'/drone_{i}/camera/image_raw')
         element(sensor, 'gz_frame_id', f'drone_{i}/camera_link')
         camera = element(sensor, 'camera')
@@ -128,13 +128,14 @@ def generate(output, upstream, humans):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path('run'))
+    parser.add_argument('--camera-rate', type=int, choices=(5, 10), default=10)
     cache = Path.home() / '.cache/two_drone_search/sources'
     parser.add_argument('--upstream', type=Path, default=cache / 'ardupilot_gazebo')
     parser.add_argument('--humans', type=Path, default=cache / 'gazebo_models')
     args = parser.parse_args()
     upstream = checkout(args.upstream, 'https://github.com/ArduPilot/ardupilot_gazebo.git', PLUGIN_REF)
     humans = checkout(args.humans, 'https://github.com/osrf/gazebo_models.git', HUMANS_REF, 'person_standing')
-    print(generate(args.output, upstream, humans))
+    print(generate(args.output, upstream, humans, args.camera_rate))
 
 
 if __name__ == '__main__':
