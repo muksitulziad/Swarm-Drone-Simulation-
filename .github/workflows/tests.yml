@@ -1,0 +1,22 @@
+name: Python and generated-world checks
+on:
+  push:
+  pull_request:
+jobs:
+  unit:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e '.[test,vision,flight]'
+      - run: python -m pytest -q
+      - run: python -m build
+      - name: Shell syntax
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+# This workflow does NOT prove Gazebo physics, rendered detections or ARM64 runtime.

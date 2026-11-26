@@ -1,0 +1,8 @@
+include README.md LICENSE THIRD_PARTY.md
+recursive-include config *.json *.txt
+recursive-include docs *.md
+recursive-include scripts *.sh *.py
+recursive-include sim *.py *.md
+recursive-include src *.md
+recursive-include tests *.py
+global-exclude *.pyc

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "world": {"name": "two_drone_search", "frame": "ENU", "bounds_m": [0, 20, 0, 20], "humans_enu_m": [[5, 9, 0], [15, 14, 0]], "base_station_enu_m": [10, 0.6, 0]},
+  "camera": {"width": 640, "height": 480, "horizontal_fov_rad": 1.3962634015954636, "update_rate_hz": 10, "pose_body_xyz_rpy": [0.18, 0, -0.04, 0, 0.6, 0], "convention": "Gazebo camera +X forward, +Y left, +Z up; positive pitch looks down; ROS pixels require optical rotation"},
+  "drones": [
+    {"id": "drone_1", "system_id": 1, "instance": 0, "origin_enu_m": [2, 2, 0], "spawn_yaw_rad": 1.5707963267948966, "json_fdm_port": 9002, "mavlink_tcp_port": 5760, "mission_endpoint": "udp:127.0.0.1:14550", "image_topic": "/drone_1/camera/image_raw", "search_bounds_enu_m": [1, 9, 2, 18]},
+    {"id": "drone_2", "system_id": 2, "instance": 1, "origin_enu_m": [12, 2, 0], "spawn_yaw_rad": 1.5707963267948966, "json_fdm_port": 9012, "mavlink_tcp_port": 5770, "mission_endpoint": "udp:127.0.0.1:14560", "image_topic": "/drone_2/camera/image_raw", "search_bounds_enu_m": [11, 19, 2, 18]}
+  ],
+  "notes": "Contract metadata, not a mission CLI parameter file. These are the fixed generator/mission defaults; edits here alone do not alter either implementation. Local flight commands subtract each origin and map ENU(x,y,z) to NED(y,x,-z)."
+}
