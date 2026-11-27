@@ -20,7 +20,7 @@ Rendered-human recognition is a domain-transfer problem. No test based on synthe
 
 LoRa channel simulation is an application/network abstraction. It is not an RF hardware certification, regulatory assessment, antenna model or measured range result. Settings and random seed must accompany experiment results.
 
-## Jetson acceptance run (must be executed on Linux/Gazebo)
+## ASUS laptop acceptance run (must be executed on Linux/Gazebo)
 
 - [ ] Doctor reports correct ROS/Gazebo versions, dependencies, hardware rendering, and ports available.
 - [ ] World visibly contains two drones, two actual human models, and a base marker.

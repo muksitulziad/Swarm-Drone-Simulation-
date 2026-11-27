@@ -16,7 +16,7 @@ integrated or validated. Do not describe this as a flight model of that vehicle.
 
 ## Prerequisites and conflicts
 
-For the automatic installation and full mission, follow the [8 GB Jetson quick start](../README.md#quick-start-on-an-8-gb-jetson). The board needs JetPack 6 / Ubuntu 22.04, functional NVIDIA EGL, internet, storage and sudo access. Setup uses one native build job by default and asks apt to preserve installed packages. An incompatible existing Gazebo installation may require resolving apt conflicts before retrying.
+For the automatic installation and full mission, follow the legacy launcher `bash scripts/jetson.sh`. The board needs JetPack 6 / Ubuntu 22.04, functional NVIDIA EGL, internet, storage and sudo access. Setup uses one native build job by default and asks apt to preserve installed packages. An incompatible existing Gazebo installation may require resolving apt conflicts before retrying.
 
 The installer adds the ROS and OSRF package sources if needed. On architectures without the Humble/Harmonic bridge binary, it builds the pinned ROS bridge and interface packages serially in the project prefix. The launcher sources that overlay automatically. To provision without starting a mission, run `bash scripts/setup_jetson.sh --install-deps`. To repeat the source builds on an already provisioned host, omit `--install-deps`.
 

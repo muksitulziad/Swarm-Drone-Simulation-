@@ -1,29 +1,31 @@
 # Two-drone cooperative human-search simulation
 
-## Quick start on an 8 GB Jetson
+## Quick start on the ASUS TUF 15
 
-Start with JetPack 6 (Ubuntu 22.04), working NVIDIA EGL drivers, an internet connection, writable storage for the source builds and a user account with sudo. On the Jetson:
+Target: native Ubuntu 22.04 amd64, ROS 2 Humble, 16 GB RAM and an NVIDIA RTX 3050 laptop GPU. Use a regular account with sudo access, an internet connection and writable disk space for Gazebo, models and native builds.
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
 git clone https://github.com/muksitulziad/Swarm-Drone-Simulation-.git
 cd Swarm-Drone-Simulation-
-bash scripts/jetson.sh
+bash scripts/laptop.sh
 ```
 
-The first run configures the package repositories, installs ROS 2 Humble, Gazebo Harmonic and build tools, builds the autopilots and plugin, provisions the ROS bridge, and installs the Python runtime and verified detector model. It then starts the headless simulation and the simulated mission. Later runs use the same last command and reuse the installation. If apt reports a package conflict, setup stops before removing installed packages.
+The launcher checks the NVIDIA driver and uses Ubuntu's driver installer if needed. If it asks for a reboot, restart Ubuntu, complete any Secure Boot enrollment prompt, then rerun the last command from the clone.
 
-Open **http://127.0.0.1:8080/** on the Jetson during the mission. Press **Ctrl-C** in the launcher to request landing before shutdown. Find process logs in `run/logs/` and delivered sightings in `logs/events.jsonl`.
+First run reuses ROS 2 Humble and installs Gazebo Harmonic, the matching ROS bridge, native build tools, ArduPilot SITL and its Gazebo plugin, MAVProxy, Python dependencies, the TFLite runtime and the verified detector model. The world generator fetches the pinned models on first launch. For installation only, use `bash scripts/laptop.sh --install-only`. Later launches reuse the build.
 
-The Jetson profile builds with one job, runs one ROS bridge, renders each 640×480 camera at 5 Hz, and shares one single-threaded detector between both feeds. Actual memory use, frame rate and flight performance still need measurement on an 8 GB board.
+Gazebo runs headless with NVIDIA render offload requested. Each 640x480 camera renders at 10 Hz. The two CPU detector workers each use two inference threads and request up to 5 inferences per second per camera. These are configuration targets. Actual rates depend on the laptop.
+
+Open **http://127.0.0.1:8080/** during the simulated mission. Press **Ctrl-C** in the launcher to request landing. Process logs are in `run/logs/` and delivered sightings are in `logs/events.jsonl`.
 
 ROS 2 Humble · Gazebo Harmonic · ArduPilot ArduCopter SITL · host camera inference · simulated LoRa
 
 ## Status — read first
 
-This repository implements a two-drone search scenario and includes unit/integration tests, model generation, dependency setup and launch scripts. **It has NOT been flown in Gazebo or run on a Jetson by its authoring environment.** The build host is Windows without a Linux/Gazebo runtime. Treat this as an integration-ready implementation requiring the on-target acceptance run in [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md), not a proven one-command flight demonstration.
+This repository implements a two-drone search scenario and includes unit/integration tests, model generation, dependency setup and launch scripts. **It has NOT been flown in Gazebo or run on the target ASUS laptop by its authoring environment.** The build host is Windows without a Linux/Gazebo runtime. Treat this as an integration-ready implementation requiring the on-target acceptance run in [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md), not a proven one-command flight demonstration.
 
-What has actually been exercised: the combined Python suite (37 tests), real localhost MAVLink command/ACK exchange, actual HTTP dashboard requests, constrained-channel event delivery, resource-backed SDF generation against pinned upstream model assets, and real EfficientDet-Lite0 model inference. What has not: Linux compilation, ROS live camera transport, NVIDIA rendering, autonomous Gazebo flight, or recognition of these specific rendered human actors.
+What has actually been exercised: the combined Python and world-generation suite (39 tests), real localhost MAVLink command/ACK exchange, actual HTTP dashboard requests, constrained-channel event delivery, resource-backed SDF generation against pinned upstream model assets, and real EfficientDet-Lite0 model inference. What has not: Linux compilation, ROS live camera transport, NVIDIA rendering, autonomous Gazebo flight, or recognition of these specific rendered human actors.
 
 **No real hardware is required. No ESP32 firmware or physical radio tests are included.**
 
@@ -48,13 +50,13 @@ What has actually been exercised: the combined Python suite (37 tests), real loc
 ## Repository map
 
 ```text
-config/                   Jetson constraints and simulator contract metadata
+config/                   Ubuntu 22.04 constraints and simulator contract metadata
 sim/                      SDF world/model generation and resource integration test
-scripts/                  Jetson setup, doctor, simulator launcher, model downloader
+scripts/                  Laptop setup, doctor, simulator launcher, model downloader
 src/swarm_search/         MAVLink missions, LoRa emulator, base dashboard, ROS adapter
 src/swarm_vision/         image decoding, HOG/TFLite inference, debounce, ROS node
 tests/                    Python verification (no ROS/Gazebo required)
-docs/INSTALL_JETSON.md     detailed installation and conflict handling
+docs/INSTALL_JETSON.md     legacy Jetson setup and simulator details
 docs/PERCEPTION.md         model contract, inference verification and limitations
 docs/ACCEPTANCE.md         required on-target checks
 docs/GITHUB.md             publishing and cloning instructions
@@ -62,7 +64,7 @@ docs/GITHUB.md             publishing and cloning instructions
 
 ## Manual installation and detector setup
 
-The quick start above installs and launches everything together. To separate installation from launch, run `bash scripts/setup_jetson.sh --install-deps`. The installer provisions the model at `~/.local/share/two_drone_search/models/efficientdet_lite0.tflite`. The following three-terminal workflow is for running the components individually.
+The quick start above installs and launches everything together. To separate installation from launch, run `bash scripts/laptop.sh --install-only`. The installer provisions the model at `~/.local/share/two_drone_search/models/efficientdet_lite0.tflite`. The following three-terminal workflow is for running the components individually.
 
 ## 3. Start the simulation (three terminals)
 
@@ -108,10 +110,10 @@ Image topics default to `/drone_1/camera/image_raw` and `/drone_2/camera/image_r
 python -m swarm_search run
 ```
 
-Open **http://127.0.0.1:8080/** in the Jetson's browser. For viewing from a laptop without exposing the service publicly, use SSH forwarding from that laptop:
+Open **http://127.0.0.1:8080/** in the ASUS laptop's browser. For viewing from a laptop without exposing the service publicly, use SSH forwarding from that laptop:
 
 ```bash
-ssh -L 8080:127.0.0.1:8080 YOUR_JETSON_USER@JETSON_IP
+ssh -L 8080:127.0.0.1:8080 YOUR_USER@LAPTOP_IP
 ```
 
 Then open the same localhost URL on the laptop. Status JSON is `/status`; delivered reports append to `logs/events.jsonl`.

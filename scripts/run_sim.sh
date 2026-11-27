@@ -5,11 +5,19 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PREFIX=${SWARM_PREFIX:-$HOME/.local/share/two_drone_search}
 RUN=${SWARM_RUN_DIR:-$ROOT/run}
 HEADLESS=0
-JETSON=0
+full_mission=0
+vision_args=(--shared-detector --threads 1 --rate-hz 3)
 camera_rate=10
-if [[ ${1:-} == --jetson ]]; then JETSON=1; HEADLESS=1; camera_rate=5; shift; fi
+if [[ ${1:-} == --jetson ]]; then full_mission=1; HEADLESS=1; camera_rate=5; shift; fi
+if [[ ${1:-} == --laptop ]]; then
+  full_mission=1
+  HEADLESS=1
+  vision_args=(--threads 2 --rate-hz 5)
+  export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
+  shift
+fi
 [[ ${1:-} != --headless ]] || { HEADLESS=1; shift; }
-[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --jetson]\n' >&2; exit 2; }
+[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --laptop | --jetson]\n' >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf 'Run on Ubuntu Linux, not native Windows.\n' >&2; exit 1; }
 [[ -f /opt/ros/humble/setup.bash ]] || { printf 'ROS 2 Humble missing.\n' >&2; exit 1; }
 # ROS setup files are not nounset-safe.
@@ -21,7 +29,7 @@ set -u
 for tool in gz ros2 setsid flock mavproxy.py python3; do command -v "$tool" >/dev/null || { printf 'Missing %s\n' "$tool" >&2; exit 1; }; done
 AP=$PREFIX/sources/ardupilot
 BIN=$AP/build/sitl/bin/arducopter
-[[ -x $BIN && -f $PREFIX/plugin-build/libArduPilotPlugin.so ]] || { printf 'Run setup_jetson.sh first.\n' >&2; exit 1; }
+[[ -x $BIN && -f $PREFIX/plugin-build/libArduPilotPlugin.so ]] || { printf 'Run setup_ubuntu.sh first.\n' >&2; exit 1; }
 # Avoid cross-talk with unrelated local Gazebo simulations.
 export GZ_PARTITION=${GZ_PARTITION:-two_drone_search_${USER}_$$}
 export GZ_VERSION=harmonic
@@ -90,9 +98,9 @@ PY
 done
 bridge_prefix=$(ros2 pkg prefix ros_gz_bridge)
 start bridge "$ROOT" "$bridge_prefix/lib/ros_gz_bridge/parameter_bridge" "${bridge_topics[@]}" "${bridge_qos[@]}"
-if (( JETSON )); then
+if (( full_mission )); then
   start vision "$ROOT" python -m swarm_vision --backend tflite --model "$PREFIX/models/efficientdet_lite0.tflite" \
-    --shared-detector --threads 1 --rate-hz 3
+    "${vision_args[@]}"
   # Check actual deliveries before the coordinator starts its flight watchdogs.
   for topic in /clock /drone_{1,2}/camera/image_raw; do
     field=width
