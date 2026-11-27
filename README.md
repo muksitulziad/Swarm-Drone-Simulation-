@@ -56,7 +56,6 @@ scripts/                  Laptop setup, doctor, simulator launcher, model downlo
 src/swarm_search/         MAVLink missions, LoRa emulator, base dashboard, ROS adapter
 src/swarm_vision/         image decoding, HOG/TFLite inference, debounce, ROS node
 tests/                    Python verification (no ROS/Gazebo required)
-docs/INSTALL_JETSON.md     legacy Jetson setup and simulator details
 docs/PERCEPTION.md         model contract, inference verification and limitations
 docs/ACCEPTANCE.md         required on-target checks
 docs/GITHUB.md             publishing and cloning instructions

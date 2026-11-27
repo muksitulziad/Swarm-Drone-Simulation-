@@ -4,5 +4,5 @@ opencv-python-headless>=4.8,<4.12
 empy==3.3.4
 pymavlink==2.4.49
 MAVProxy==1.8.71
-# Install separately only on supported Python 3.10 x86_64 or aarch64 wheel platforms.
+# Install separately only on supported Python 3.10 x86_64 wheel platforms.
 tflite-runtime==2.14.0

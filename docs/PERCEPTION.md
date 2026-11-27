@@ -11,7 +11,7 @@ waypoints. No location is inferred: `location` is always JSON null and
 **This is host CPU inference, a software proxy for a possible embedded pipeline.
 It is not ESP32 firmware, TinyML validation, or evidence that EfficientDet-Lite0
 fits an MCU's RAM, flash, operator support, power budget, or real-time budget.**
-The Jetson CPU path needs separate hardware benchmarking; no CUDA delegate is
+The laptop CPU path needs separate hardware benchmarking; no CUDA delegate is
 configured. ROS/Gazebo integration could not be run on the Windows build host.
 
 ## Backends and domain gap
@@ -39,7 +39,7 @@ ground truth outside the runtime perception data path. No fake fallback events
 are emitted when a detector misses a person. A paused/empty image stream never
 creates a detection.
 
-## Install on Jetson / Ubuntu 22.04 / ROS 2 Humble
+## Install on the ASUS laptop / Ubuntu 22.04 / ROS 2 Humble
 
 From the repository root, after installing ROS 2 Humble and camera bridges:
 
@@ -48,7 +48,7 @@ source /opt/ros/humble/setup.bash
 python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 python -m pip install 'numpy>=1.24,<2' 'opencv-python-headless>=4.8,<4.12' pytest
-# For the neural detector, obtain a CPython 3.10 Linux aarch64 runtime wheel:
+# For the neural detector, obtain a CPython 3.10 Linux x86_64 runtime wheel:
 python -m pip install 'tflite-runtime==2.14.0'
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 python scripts/download_detector.py --verify-inference
@@ -58,7 +58,7 @@ The runtime import order is `tflite_runtime`, `ai_edge_litert`, then TensorFlow.
 Wheel availability depends on Python, architecture, and platform. If a
 `tflite-runtime` wheel is unavailable, use a compatible vendor-built runtime or
 TensorFlow/LiteRT and check interpreter allocation before launching. **Do not
-silently fall back to an untested runtime or change the NumPy ABI on Jetson.**
+silently fall back to an untested runtime or change the NumPy ABI on the laptop.**
 NumPy <2 is intentional for older TFLite binary compatibility. `cv_bridge` is
 not required. ROS `rclpy`, `sensor_msgs`, `std_msgs`, and ROS time `/clock` are
 required only to launch the node, not to import/run its core tests.
@@ -66,7 +66,7 @@ required only to launch the node, not to import/run its core tests.
 On the Windows Python 3.14 build host, a separate `.venv-vision` used NumPy
 2.5.5, OpenCV 4.11.0.86, pytest 9.2.0, and `ai-edge-litert` 2.4.1 because NumPy
 1.x does not support Python 3.14. This is verification of the software path,
-**not a supported Jetson dependency lockfile**. OpenCV 5.1 lacked HOGDescriptor
+**not a supported Ubuntu dependency lockfile**. OpenCV 5.1 lacked HOGDescriptor
 on that host; keep the documented OpenCV <4.12 pin.
 
 ## Launch: self-contained arguments, no YAML dependency

@@ -17,7 +17,7 @@ Actual parent-agent verification after integration:
 
 ## Unverified and incomplete acceptance
 
-Linux apt resolution, ARM64 builds, GPU/EGL camera rendering, live ROS bridge QoS, ArduPilot flight/landing and detector recall on the actual Gazebo humans **must still be tested on target**. No successful two-drone flight or completed two-human search is claimed.
+Linux apt resolution, native laptop builds, GPU/EGL camera rendering, live ROS bridge QoS, ArduPilot flight/landing and detector recall on the actual Gazebo humans **must still be tested on target**. No successful two-drone flight or completed two-human search is claimed.
 
 The uploaded custom drone URDF has not been integrated as a validated aircraft. This release uses the supported Iris reference vehicle. Human world-coordinate estimation and identity association are intentionally not implemented; person locations remain unknown. No claim of two unique human discoveries is produced from arbitrary observation counts.
 

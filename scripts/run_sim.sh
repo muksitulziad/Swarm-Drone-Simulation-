@@ -6,18 +6,14 @@ PREFIX=${SWARM_PREFIX:-$HOME/.local/share/two_drone_search}
 RUN=${SWARM_RUN_DIR:-$ROOT/run}
 HEADLESS=0
 full_mission=0
-vision_args=(--shared-detector --threads 1 --rate-hz 3)
-camera_rate=10
-if [[ ${1:-} == --jetson ]]; then full_mission=1; HEADLESS=1; camera_rate=5; shift; fi
 if [[ ${1:-} == --laptop ]]; then
   full_mission=1
   HEADLESS=1
-  vision_args=(--threads 2 --rate-hz 5)
   export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
   shift
 fi
 [[ ${1:-} != --headless ]] || { HEADLESS=1; shift; }
-[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --laptop | --jetson]\n' >&2; exit 2; }
+[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --laptop]\n' >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf 'Run on Ubuntu Linux, not native Windows.\n' >&2; exit 1; }
 [[ -f /opt/ros/humble/setup.bash ]] || { printf 'ROS 2 Humble missing.\n' >&2; exit 1; }
 # ROS setup files are not nounset-safe.
@@ -40,7 +36,7 @@ export GZ_SIM_RESOURCE_PATH="$RUN/models:${GZ_SIM_RESOURCE_PATH:-}"
 # Lock before generating resources, so another launch cannot rewrite live models.
 exec 9>"$RUN/launcher.lock"
 flock -n 9 || { printf 'Another launcher owns %s\n' "$RUN" >&2; exit 1; }
-python3 "$ROOT/sim/generate_world.py" --upstream "$PREFIX/sources/ardupilot_gazebo" --output "$RUN" --camera-rate "$camera_rate"
+python3 "$ROOT/sim/generate_world.py" --upstream "$PREFIX/sources/ardupilot_gazebo" --output "$RUN" --camera-rate 10
 mkdir -p "$RUN/logs" "$RUN/sitl_1" "$RUN/sitl_2"
 pids=()
 mission_pid=
@@ -100,7 +96,7 @@ bridge_prefix=$(ros2 pkg prefix ros_gz_bridge)
 start bridge "$ROOT" "$bridge_prefix/lib/ros_gz_bridge/parameter_bridge" "${bridge_topics[@]}" "${bridge_qos[@]}"
 if (( full_mission )); then
   start vision "$ROOT" python -m swarm_vision --backend tflite --model "$PREFIX/models/efficientdet_lite0.tflite" \
-    "${vision_args[@]}"
+    --threads 2 --rate-hz 5
   # Check actual deliveries before the coordinator starts its flight watchdogs.
   for topic in /clock /drone_{1,2}/camera/image_raw; do
     field=width

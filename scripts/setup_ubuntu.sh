@@ -7,7 +7,7 @@ JOBS=${JOBS:-1}
 PLUGIN_REF=f116b03552d05c8d0b0bed5ed67033a1183121d1
 AP_REF=2a3dc4b7bf2507120f7378a7b2fde73185e0c325
 BRIDGE_REF=5a0f89660b5957a776c4f532ce89671015d59cab
-if [[ $(uname -s) != Linux ]]; then printf 'Requires Ubuntu 22.04 Linux (arm64 or amd64).\n' >&2; exit 1; fi
+if [[ $(uname -s) != Linux ]]; then printf 'Requires Ubuntu 22.04 Linux.\n' >&2; exit 1; fi
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || { printf 'Requires Ubuntu 22.04.\n' >&2; exit 1; }
 if [[ ${1:-} == --install-deps ]]; then

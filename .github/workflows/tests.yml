@@ -19,4 +19,4 @@ jobs:
       - name: Shell syntax
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
-# This workflow does NOT prove Gazebo physics, rendered detections or ARM64 runtime.
+# This workflow does NOT prove Gazebo physics, rendered detections or laptop runtime.

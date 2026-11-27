@@ -89,7 +89,7 @@ class TFLiteDetector:
                 try:
                     from tensorflow.lite import Interpreter
                 except ImportError as exc:
-                    raise RuntimeError('Install tflite-runtime (Jetson Python 3.10), ai-edge-litert, or TensorFlow') from exc
+                    raise RuntimeError('Install tflite-runtime (Ubuntu Python 3.10), ai-edge-litert, or TensorFlow') from exc
         self.interpreter = Interpreter(model_path=str(model_path), num_threads=threads)
         self.interpreter.allocate_tensors()
         self.input = self.interpreter.get_input_details()[0]

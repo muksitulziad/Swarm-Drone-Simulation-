@@ -46,14 +46,14 @@ OK (skipped=1)
 
 This is an explicit resource-integration skip, not a fabricated pass.
 
-All three scripts (`setup_jetson.sh`, `doctor.sh`, `run_sim.sh`) passed `bash -n`.
+The current shell scripts in `scripts/` passed `bash -n`.
 `bash scripts/doctor.sh` correctly exited 1 on this host with:
 `FAIL: Requires native Ubuntu 22.04 Linux; native Windows cannot execute this stack.`
 
-## Still required on Ubuntu/Jetson
+## Still required on the Ubuntu laptop
 
 Compile pinned ArduPilot/plugin, run Gazebo Harmonic with EGL, verify both actual
 ROS image publishers and best-effort QoS, inspect human visibility, receive both
 MAVLink heartbeats, check EKF/local origin/ENU-NED/yaw calibration, and exercise
 arm/takeoff/routes/landing/failsafes. None of those runtime results are claimed
-here. See `docs/INSTALL_JETSON.md` for commands and acceptance checks.
+here. See `README.md and docs/ACCEPTANCE.md` for commands and acceptance checks.

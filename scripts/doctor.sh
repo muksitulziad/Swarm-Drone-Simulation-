@@ -12,9 +12,8 @@ fi
 [[ ! -f /etc/os-release ]] || { source /etc/os-release; printf 'Distribution: %s\n' "$PRETTY_NAME"; [[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || fail 'Expected Ubuntu 22.04'; }
 arch=$(dpkg --print-architecture)
 printf 'Architecture: %s\n' "$arch"
-[[ $arch == arm64 || $arch == amd64 ]] || fail 'Only arm64/amd64 documented'
+[[ $arch == amd64 ]] || fail 'Expected Ubuntu amd64'
 printf 'Memory/disk:\n'; free -h; df -h "$HOME"
-[[ ! -f /etc/nv_tegra_release ]] || { printf 'Jetson L4T: '; tr '\n' ' ' < /etc/nv_tegra_release; printf '\n'; }
 for tool in git cmake pkg-config gz ros2 setsid flock python3 mavproxy.py; do
   if command -v "$tool" >/dev/null; then printf 'OK: %s -> %s\n' "$tool" "$(command -v "$tool")"; else fail "Missing $tool (activate prefix venv and source ROS before doctor)"; fi
 done
@@ -32,7 +31,7 @@ PREFIX=${SWARM_PREFIX:-$HOME/.local/share/two_drone_search}
 [[ -x $PREFIX/sources/ardupilot/build/sitl/bin/arducopter ]] || fail 'Dedicated-prefix SITL executable missing'
 [[ -f $PREFIX/plugin-build/libArduPilotPlugin.so ]] || fail 'Dedicated-prefix ArduPilotPlugin library missing'
 if command -v ros2 >/dev/null; then ros2 pkg prefix ros_gz_bridge || fail 'ROS Harmonic bridge missing'; fi
-if command -v nvidia-smi >/dev/null; then nvidia-smi || warn 'nvidia-smi failed; on Jetson inspect EGL/tegrastats'; fi
+if command -v nvidia-smi >/dev/null; then nvidia-smi || warn 'nvidia-smi failed; check the NVIDIA driver'; fi
 if command -v ss >/dev/null; then
   printf 'Relevant listening ports (should be unused before launch):\n'
   ss -lntup | grep -E ':(5760|5770|9002|9012|14550|14560)\b' || true
