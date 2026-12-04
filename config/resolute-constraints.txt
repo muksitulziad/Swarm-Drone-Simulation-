@@ -1,0 +1,5 @@
+# ROS nodes use the system CPython 3.14 ABI and Ubuntu OpenCV.
+ai-edge-litert==2.4.1
+empy==3.3.4
+pymavlink==2.4.49
+MAVProxy==1.8.71

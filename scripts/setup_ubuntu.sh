@@ -7,10 +7,17 @@ JOBS=${JOBS:-1}
 PLUGIN_REF=f116b03552d05c8d0b0bed5ed67033a1183121d1
 AP_REF=2a3dc4b7bf2507120f7378a7b2fde73185e0c325
 BRIDGE_REF=5a0f89660b5957a776c4f532ce89671015d59cab
-if [[ $(uname -s) != Linux ]]; then printf 'Requires Ubuntu 22.04 Linux.\n' >&2; exit 1; fi
-source /etc/os-release
-[[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || { printf 'Requires Ubuntu 22.04.\n' >&2; exit 1; }
-if [[ ${1:-} == --install-deps ]]; then
+source "$ROOT/scripts/platform.sh"
+check_install_space
+[[ ${SWARM_ALLOW_DOWNLOADS:-0} == 1 ]] || { echo 'Provisioning downloads require SWARM_ALLOW_DOWNLOADS=1.' >&2; exit 1; }
+if [[ ${1:-} == --install-deps && $distro == lyrical ]]; then
+  [[ -r /opt/ros/lyrical/setup.bash ]] || { echo 'Install ROS Lyrical for Resolute first.' >&2; exit 1; }
+  sudo apt-get update
+  sudo apt-get -y --no-remove --no-install-recommends install ros-lyrical-ros-gz ros-lyrical-gz-sim-vendor \
+    git build-essential cmake pkg-config python3-dev python3-venv python3-pip python3-numpy python3-opencv \
+    python3-lxml python3-yaml python3-pexpect python3-setuptools python3-psutil gawk ccache rapidjson-dev \
+    libopencv-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libxml2-dev libxslt1-dev
+elif [[ ${1:-} == --install-deps ]]; then
   sudo apt-get update
   sudo apt-get -y --no-remove install ca-certificates curl software-properties-common
   sudo add-apt-repository -y universe
@@ -42,7 +49,7 @@ elif [[ $# -gt 0 ]]; then
   printf 'Usage: bash scripts/setup_ubuntu.sh [--install-deps]\n' >&2; exit 2
 fi
 for tool in git cmake pkg-config python3; do command -v "$tool" >/dev/null || { printf 'Missing %s\n' "$tool" >&2; exit 1; }; done
-pkg-config --exists gz-sim8 || { printf 'Install Harmonic development packages; see README.md.\n' >&2; exit 1; }
+[[ $distro == lyrical ]] || pkg-config --exists gz-sim8 || { printf 'Install Harmonic development packages; see README.md.\n' >&2; exit 1; }
 mkdir -p "$PREFIX/sources"
 clone_pin() {
   local url=$1 ref=$2 dest=$3
@@ -62,11 +69,11 @@ clone_pin https://github.com/ArduPilot/ardupilot_gazebo.git "$PLUGIN_REF" "$PREF
 clone_pin https://github.com/ArduPilot/ardupilot.git "$AP_REF" "$PREFIX/sources/ardupilot"
 git -C "$PREFIX/sources/ardupilot" submodule update --init --recursive --depth 1
 # Build only in this dedicated prefix, not an existing user ArduPilot installation.
-export GZ_VERSION=harmonic
+export GZ_VERSION=$gazebo
 set +u
-source /opt/ros/humble/setup.bash
+source "/opt/ros/$distro/setup.bash"
 set -u
-if ! dpkg-query -W -f='${Status}' ros-humble-ros-gzharmonic-bridge 2>/dev/null | grep -Fxq 'install ok installed'; then
+if [[ $distro == humble ]] && ! dpkg-query -W -f='${Status}' ros-humble-ros-gzharmonic-bridge 2>/dev/null | grep -Fxq 'install ok installed'; then
   clone_pin https://github.com/gazebosim/ros_gz.git "$BRIDGE_REF" "$PREFIX/sources/ros_gz"
   mkdir -p "$PREFIX/bridge"
   (cd "$PREFIX/bridge" && CMAKE_BUILD_PARALLEL_LEVEL="$JOBS" MAKEFLAGS="-j$JOBS" colcon build \
@@ -78,8 +85,24 @@ cmake --build "$PREFIX/plugin-build" --target ArduPilotPlugin -j "$JOBS"
 if [[ ! -e $PREFIX/venv ]]; then /usr/bin/python3 -m venv --system-site-packages "$PREFIX/venv"; fi
 # ROS rclpy and cv_bridge remain visible through system-site-packages.
 source "$PREFIX/venv/bin/activate"
-python -m pip install -c "$ROOT/config/jammy-constraints.txt" 'numpy>=1.24,<2' 'empy==3.3.4' pexpect future lxml dronecan 'pymavlink==2.4.49' 'MAVProxy==1.8.71' 'opencv-python-headless<4.12' tflite-runtime
+python -c 'import rclpy; from sensor_msgs.msg import Image; Image.__class__.__import_type_support__()'
+if [[ $distro == lyrical ]]; then
+  python -c 'import sys, cv2; assert sys.version_info[:2] == (3,14)'
+  python -m pip install --only-binary=ai-edge-litert -c "$ROOT/config/resolute-constraints.txt" ai-edge-litert 'empy==3.3.4' pexpect future lxml dronecan pymavlink MAVProxy
+else
+  python -m pip install -c "$ROOT/config/jammy-constraints.txt" 'numpy>=1.24,<2' 'empy==3.3.4' pexpect future lxml dronecan 'pymavlink==2.4.49' 'MAVProxy==1.8.71' 'opencv-python-headless<4.12' tflite-runtime
+fi
 (cd "$PREFIX/sources/ardupilot" && ./waf configure --board sitl && ./waf copter -j "$JOBS")
-python -m pip install -c "$ROOT/config/jammy-constraints.txt" -e "$ROOT[flight,vision]"
+if [[ $distro == lyrical ]]; then
+  python -m pip install -c "$ROOT/config/resolute-constraints.txt" -e "$ROOT[flight]"
+else
+  python -m pip install -c "$ROOT/config/jammy-constraints.txt" -e "$ROOT[flight,vision]"
+fi
 python "$ROOT/scripts/download_detector.py" --output "$PREFIX/models/efficientdet_lite0.tflite" --verify-inference
+PYTHONPATH="$ROOT/sim" python - <<'PY'
+from pathlib import Path
+from generate_world import HUMANS_REF, checkout
+checkout(Path.home() / '.cache/two_drone_search/sources/gazebo_models',
+         'https://github.com/osrf/gazebo_models.git', HUMANS_REF, 'person_standing')
+PY
 printf '\nBuild finished. Activate: source %q/venv/bin/activate\nLaunch: bash scripts/run_sim.sh --headless\n' "$PREFIX"

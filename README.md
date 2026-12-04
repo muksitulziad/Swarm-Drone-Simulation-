@@ -2,20 +2,25 @@
 
 ## Quick start on the ASUS TUF 15
 
-Target: native Ubuntu 22.04 amd64, ROS 2 Humble, 16 GB RAM and an NVIDIA RTX 3050 laptop GPU. Use a regular account with sudo access, an internet connection and writable disk space for Gazebo, models and native builds.
+The native Ubuntu 26.04.1 amd64 laptop has ROS 2 Lyrical, 14 GiB usable RAM, no swap and a working RTX 3050 driver. **Provisioning is blocked at the reported 2.6 GB free.** From the existing checkout, run the read-only diagnostic now:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/muksitulziad/Swarm-Drone-Simulation-.git
-cd Swarm-Drone-Simulation-
-bash scripts/laptop.sh
+bash scripts/doctor.sh
 ```
 
-The launcher checks the NVIDIA driver and uses Ubuntu's driver installer if needed. If it asks for a reboot, restart Ubuntu, complete any Secure Boot enrollment prompt, then rerun the last command from the clone.
+The installer checks for 6 GiB free on the OS filesystem and 12 GiB at the build prefix before apt, fetches or builds. These are provisioning floors, not measured peak usage. Moving only the prefix cannot fix 2.6 GB free on the OS filesystem. Review storage independently and rerun the check. Once space is available and downloads are approved:
 
-First run reuses ROS 2 Humble and installs Gazebo Harmonic, the matching ROS bridge, native build tools, ArduPilot SITL and its Gazebo plugin, MAVProxy, Python dependencies, the TFLite runtime and the verified detector model. The world generator fetches the pinned models on first launch. For installation only, use `bash scripts/laptop.sh --install-only`. Later launches reuse the build.
+```bash
+SWARM_ALLOW_DOWNLOADS=1 JOBS=1 bash scripts/laptop.sh --install-only
+bash scripts/doctor.sh
+SWARM_INFERENCE_THREADS=2 SWARM_INFERENCE_HZ=5 bash scripts/run_sim.sh --laptop
+```
 
-Gazebo runs headless with NVIDIA render offload requested. Each 640x480 camera renders at 10 Hz. The two CPU detector workers each use two inference threads and request up to 5 inferences per second per camera. These are configuration targets. Actual rates depend on the laptop.
+The Lyrical profile uses the ROS vendor packages for Gazebo Jetty and ros_gz, the existing pinned ArduPilot plugin's Jetty configuration, and the repository's pinned Copter SITL checkout. End-to-end compatibility still requires a native build and the acceptance run. [Gazebo compatibility](https://gazebosim.org/docs/latest/ros_installation/) ? [Pinned plugin CMake configuration](https://github.com/ArduPilot/ardupilot_gazebo/blob/f116b03552d05c8d0b0bed5ed67033a1183121d1/CMakeLists.txt)
+
+The venv inherits Ubuntu system packages so ROS message bindings, OpenCV and rclpy use the system interpreter ABI. Legacy tflite-runtime 2.14 lacks a CPython 3.14 wheel. The existing detector also supports LiteRT 2.4.1, which publishes a CPython 3.14 Linux x86-64 wheel. Setup verifies model bytes and invokes the interpreter. [LiteRT files](https://pypi.org/project/ai-edge-litert/2.4.1/#files) ? [Legacy runtime files](https://pypi.org/project/tflite-runtime/2.14.0/#files)
+
+The Jammy profile retains Humble/Harmonic and its existing dependency pins. Lyrical uses the default prefix `~/.local/share/two_drone_search-lyrical`. Set `SWARM_PREFIX` consistently for a custom location. Laptop mode requests headless NVIDIA rendering and reuses the installed driver. Each camera requests 640?480 at 10 Hz. Set 1?4 inference threads per worker and the per-camera inference rate with the variables above.
 
 Open **http://127.0.0.1:8080/** during the simulated mission. Press **Ctrl-C** in the launcher to request landing. Process logs are in `run/logs/` and delivered sightings are in `logs/events.jsonl`.
 
@@ -63,7 +68,7 @@ docs/GITHUB.md             publishing and cloning instructions
 
 ## Manual installation and detector setup
 
-The quick start above installs and launches everything together. To separate installation from launch, run `bash scripts/laptop.sh --install-only`. The installer provisions the model at `~/.local/share/two_drone_search/models/efficientdet_lite0.tflite`. The following three-terminal workflow is for running the components individually.
+The manual workflow below uses Jammy paths. To separate installation from launch, run `SWARM_ALLOW_DOWNLOADS=1 bash scripts/laptop.sh --install-only`. The installer provisions the model at `~/.local/share/two_drone_search/models/efficientdet_lite0.tflite`. The following three-terminal workflow is for running the components individually.
 
 ## 3. Start the simulation (three terminals)
 

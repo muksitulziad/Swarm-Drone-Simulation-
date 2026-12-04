@@ -5,20 +5,23 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PREFIX=${SWARM_PREFIX:-$HOME/.local/share/two_drone_search}
 RUN=${SWARM_RUN_DIR:-$ROOT/run}
 HEADLESS=0
+threads=${SWARM_INFERENCE_THREADS:-2}
+[[ $threads =~ ^[1-4]$ ]] || { echo "Set SWARM_INFERENCE_THREADS to 1..4." >&2; exit 2; }
 full_mission=0
 if [[ ${1:-} == --laptop ]]; then
   full_mission=1
   HEADLESS=1
-  export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
+  export __NV_PRIME_RENDER_OFFLOAD=${__NV_PRIME_RENDER_OFFLOAD:-1} __GLX_VENDOR_LIBRARY_NAME=${__GLX_VENDOR_LIBRARY_NAME:-nvidia}
   shift
 fi
 [[ ${1:-} != --headless ]] || { HEADLESS=1; shift; }
 [[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --laptop]\n' >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf 'Run on Ubuntu Linux, not native Windows.\n' >&2; exit 1; }
-[[ -f /opt/ros/humble/setup.bash ]] || { printf 'ROS 2 Humble missing.\n' >&2; exit 1; }
+source "$ROOT/scripts/platform.sh"
+[[ -f /opt/ros/$distro/setup.bash ]] || { echo "ROS 2 $distro missing." >&2; exit 1; }
 # ROS setup files are not nounset-safe.
 set +u
-source /opt/ros/humble/setup.bash
+source "/opt/ros/$distro/setup.bash"
 [[ ! -f $PREFIX/bridge/install/local_setup.bash ]] || source "$PREFIX/bridge/install/local_setup.bash"
 [[ ! -f $PREFIX/venv/bin/activate ]] || source "$PREFIX/venv/bin/activate"
 set -u
@@ -28,7 +31,7 @@ BIN=$AP/build/sitl/bin/arducopter
 [[ -x $BIN && -f $PREFIX/plugin-build/libArduPilotPlugin.so ]] || { printf 'Run setup_ubuntu.sh first.\n' >&2; exit 1; }
 # Avoid cross-talk with unrelated local Gazebo simulations.
 export GZ_PARTITION=${GZ_PARTITION:-two_drone_search_${USER}_$$}
-export GZ_VERSION=harmonic
+export GZ_VERSION=$gazebo
 export GZ_SIM_SYSTEM_PLUGIN_PATH="$PREFIX/plugin-build:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
 mkdir -p "$RUN"
 RUN=$(cd "$RUN" && pwd)
@@ -36,6 +39,10 @@ export GZ_SIM_RESOURCE_PATH="$RUN/models:${GZ_SIM_RESOURCE_PATH:-}"
 # Lock before generating resources, so another launch cannot rewrite live models.
 exec 9>"$RUN/launcher.lock"
 flock -n 9 || { printf 'Another launcher owns %s\n' "$RUN" >&2; exit 1; }
+if [[ ! -d $HOME/.cache/two_drone_search/sources/gazebo_models && ${SWARM_ALLOW_DOWNLOADS:-0} != 1 ]]; then
+  echo 'World assets missing. Run approved provisioning first.' >&2
+  exit 1
+fi
 python3 "$ROOT/sim/generate_world.py" --upstream "$PREFIX/sources/ardupilot_gazebo" --output "$RUN" --camera-rate 10
 mkdir -p "$RUN/logs" "$RUN/sitl_1" "$RUN/sitl_2"
 pids=()
@@ -96,7 +103,7 @@ bridge_prefix=$(ros2 pkg prefix ros_gz_bridge)
 start bridge "$ROOT" "$bridge_prefix/lib/ros_gz_bridge/parameter_bridge" "${bridge_topics[@]}" "${bridge_qos[@]}"
 if (( full_mission )); then
   start vision "$ROOT" python -m swarm_vision --backend tflite --model "$PREFIX/models/efficientdet_lite0.tflite" \
-    --threads 2 --rate-hz 5
+    --threads "$threads" --rate-hz "${SWARM_INFERENCE_HZ:-5}"
   # Check actual deliveries before the coordinator starts its flight watchdogs.
   for topic in /clock /drone_{1,2}/camera/image_raw; do
     field=width

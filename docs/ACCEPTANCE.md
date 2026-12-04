@@ -22,7 +22,8 @@ LoRa channel simulation is an application/network abstraction. It is not an RF h
 
 ## ASUS laptop acceptance run (must be executed on Linux/Gazebo)
 
-- [ ] Doctor reports correct ROS/Gazebo versions, dependencies, hardware rendering, and ports available.
+- [ ] Record doctor output, ROS distro, Gazebo major (Jetty 10 on Lyrical), free disk and available ports.
+- [ ] Confirm the headless OGRE2 renderer uses the RTX 3050 from its renderer log and GPU activity during camera streaming. A successful nvidia-smi probe alone proves driver visibility.
 - [ ] World visibly contains two drones, two actual human models, and a base marker.
 - [ ] Each SITL receives only its matching vehicle's physics sensors.
 - [ ] Both camera image topics produce current images with distinct viewpoints.
