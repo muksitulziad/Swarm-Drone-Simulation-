@@ -1,0 +1,14 @@
+{
+  "mission": {
+    "ready_timeout": 150,
+    "position_timeout": 12,
+    "heartbeat_timeout": 12,
+    "ack_timeout": 15,
+    "takeoff_timeout": 150,
+    "land_timeout": 120
+  },
+  "runtime": {
+    "clock_timeout": 30,
+    "max_wall_time": 1200
+  }
+}

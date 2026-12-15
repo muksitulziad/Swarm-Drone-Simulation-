@@ -178,3 +178,35 @@ def test_clock_rollback_does_not_concurrently_reinvoke_interpreter():
     old.set_result([])
     p.tick(.2)
     assert executor.calls == 2
+
+
+def test_perception_readiness_requires_recent_results_from_both_cameras():
+    from swarm_search.node import perception_ready
+    names = ("drone_1", "drone_2")
+    reports = {"drone_1": (20., 100.)}
+    assert not perception_ready(names, reports, 21., 101., 5.)
+    reports["drone_2"] = (21., 101.)
+    assert perception_ready(names, reports, 21., 101., 5.)
+    assert not perception_ready(names, reports, 29., 102., 5.)
+    assert not perception_ready(names, reports, 21., 109., 5.)
+
+
+def test_pipeline_health_distinguishes_empty_result_from_failed_invoke():
+    from concurrent.futures import Future
+    from swarm_vision.pipeline import Pipeline
+    future = Future()
+    pipeline = Pipeline("drone_1", SimpleNamespace(detect=None),
+                        SimpleNamespace(submit=lambda *_: future), delay=0)
+    pixels = np.zeros((2, 2, 3), dtype=np.uint8)
+    pipeline.offer(pixels, 1.)
+    pipeline.tick(1.)
+    future.set_result([])
+    assert pipeline.tick(1.1) == []
+    assert pipeline.completed_stamp == 1.
+    future = Future()
+    pipeline.offer(pixels, 2.)
+    pipeline.tick(2.)
+    future.set_exception(RuntimeError("invoke failed"))
+    assert pipeline.tick(2.1) == []
+    assert pipeline.completed_stamp is None
+    assert "invoke failed" in pipeline.last_error

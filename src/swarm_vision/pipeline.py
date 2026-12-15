@@ -43,6 +43,7 @@ class Pipeline:
             self.latest = (rgb, float(stamp))
 
     def tick(self, now):
+        self.completed_stamp = None
         events = []
         if self.last_now is not None and now < self.last_now:
             # Do not reuse old-world results after /clock jumps backwards.
@@ -65,12 +66,13 @@ class Pipeline:
                 try:
                     self.pending = (now + self.delay, future.result(), frame)
                 except Exception as exc:
-                    self.last_error = str(exc)
+                    self.last_error = str(exc) or type(exc).__name__
                     self._reset_debounce()
         if self.pending and now >= self.pending[0]:
             _, detections, (rgb, stamp) = self.pending
             self.pending = None
             if 0 <= now-stamp <= self.max_age:
+                self.completed_stamp = stamp
                 self.observed = now
                 if detections:
                     best = max(detections, key=lambda d:d.confidence)

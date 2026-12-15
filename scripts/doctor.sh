@@ -24,7 +24,7 @@ if command -v gz >/dev/null; then
   major=8; [[ $gazebo != jetty ]] || major=10
   grep -Eq "(^|[[:space:]])${major}([.]|$)" <<<"$versions" || fail "Expected Gazebo Sim $major"
 fi
-if [[ $distro == humble ]] && command -v pkg-config >/dev/null; then pkg-config --modversion gz-sim8 || fail 'Harmonic gz-sim8 development package missing'; fi
+if [[ $gazebo == harmonic ]] && command -v pkg-config >/dev/null; then pkg-config --modversion gz-sim8 || fail 'Harmonic gz-sim8 development package missing'; fi
 packages=$(dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | grep '^ii  ' || true)
 printf '%s\n' "$packages" | grep -E '(gz-|ignition|gazebo|ros-humble-ros-(gz|ign))' || true
 if [[ $distro == humble ]] && printf '%s\n' "$packages" | grep -Eq '^ii  (ros-humble-ros-gz($|[^h])|ros-humble-ros-ign|gazebo11)'; then
@@ -34,7 +34,7 @@ if [[ ${IGN_GAZEBO_RESOURCE_PATH:-}${IGN_GAZEBO_SYSTEM_PLUGIN_PATH:-} != '' ]]; 
 printf 'Plugin path: %s\nResource path: %s\n' "${GZ_SIM_SYSTEM_PLUGIN_PATH:-unset}" "${GZ_SIM_RESOURCE_PATH:-unset}"
 [[ -x $PREFIX/venv/bin/python ]] || fail "Missing venv at $PREFIX"
 [[ -s $PREFIX/models/efficientdet_lite0.tflite ]] || fail 'Verified detector model missing'
-if [[ $distro == lyrical ]]; then
+if [[ $distro != humble ]]; then
   python3 -c 'from ai_edge_litert.interpreter import Interpreter; import cv2' || fail 'LiteRT or OpenCV missing'
 fi
 [[ -x $PREFIX/sources/ardupilot/build/sitl/bin/arducopter ]] || fail 'Dedicated-prefix SITL executable missing'
@@ -46,5 +46,12 @@ if command -v ss >/dev/null; then
   ss -lntup | grep -E ':(5760|5770|9002|9012|14550|14560)\b' || true
 fi
 python3 -c 'import sys; print("Python:",sys.version); import rclpy, sensor_msgs.msg; print("ROS Python imports OK")' || fail 'ROS Python ABI/import failure; use the Ubuntu system Python system-site-packages venv'
+if [[ $distro == jazzy ]]; then
+  check_jazzy_sources || fail 'Pinned source verification failed'
+  python3 -c 'import sys, cv2, numpy; from cv_bridge import CvBridge; assert sys.prefix != sys.base_prefix and sys.version_info[:2] == (3,12)' || fail 'Jazzy Python ABI mismatch'
+  if [[ -s $PREFIX/models/efficientdet_lite0.tflite ]]; then
+    python3 "$ROOT/scripts/download_detector.py" --output "$PREFIX/models/efficientdet_lite0.tflite" --verify-inference || fail 'Detector integrity or invocation failed'
+  fi
+fi
 printf 'Doctor failures: %s. Rendering/flight still require runtime smoke tests.\n' "$failures"
 [[ $failures == 0 ]]

@@ -80,7 +80,7 @@ def main(argv=None):
         from .node import run_ros
         return run_ros(mission, radio, runtime)
     except ImportError as exc:
-        print('Runtime dependency missing: ' + str(exc) + '. Source ROS2 Humble setup.bash and '
+        print('Runtime dependency missing: ' + str(exc) + '. Source the installed ROS 2 setup.bash and '
               'install this project with [flight]; demo needs only Python stdlib.', file=sys.stderr)
         return 2
     except (ValueError, OSError, RuntimeError) as exc:

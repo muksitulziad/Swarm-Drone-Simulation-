@@ -39,7 +39,13 @@ ground truth outside the runtime perception data path. No fake fallback events
 are emitted when a detector misses a person. A paused/empty image stream never
 creates a detection.
 
-## Install on the ASUS laptop / Ubuntu 22.04 / ROS 2 Humble
+## Ubuntu 24.04 / ROS 2 Jazzy
+
+Laptop mode explicitly selects EfficientDet-Lite0 and the verified model file. Each camera publishes a Float64 capture stamp on `/drone_N/inference_stamp` after a fresh inference, including a successful empty result. An inference exception publishes NaN. The coordinator requires fresh stamps from both cameras before issuing mission commands. An error, stalled capture stamps or missing completions cause a failed mission and a landing request. Image capture and detection timestamps use simulation seconds. The independent wall watchdog also detects a frozen pipeline or clock.
+
+The target results and reproducible commands are in [VERIFICATION.md](VERIFICATION.md).
+
+## Ubuntu 22.04 / ROS 2 Humble
 
 From the repository root, after installing ROS 2 Humble and camera bridges:
 

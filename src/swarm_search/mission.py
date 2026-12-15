@@ -93,14 +93,17 @@ class Mission:
             self._command('land', now, 'landing', self.config.land_timeout)
         except (OSError, RuntimeError, ValueError) as exc:
             self.failure += '; LAND send failed: ' + str(exc)
-            self.state = 'failed'
+            self.state = 'landing'
+            self.waiting = None
+            self.deadline = now + self.config.land_timeout
 
     def step(self, now):
         if self.state in self.terminal:
             return
         if self.started is None:
             self.started = now
-            self.deadline = now + self.config.ready_timeout
+            if self.state == "ready":
+                self.deadline = now + self.config.ready_timeout
         try:
             self._step(now)
         except (OSError, RuntimeError, ValueError) as exc:

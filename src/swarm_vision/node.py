@@ -1,4 +1,4 @@
-"""ROS 2 Humble adapter; importable and --help usable without ROS installed."""
+"""ROS 2 adapter; importable and --help usable without ROS installed."""
 import argparse
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -37,9 +37,9 @@ def main(argv=None):
         from rclpy.parameter import Parameter
         from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
         from sensor_msgs.msg import Image
-        from std_msgs.msg import String
+        from std_msgs.msg import Float64, String
     except ImportError as exc:
-        parser.exit(2, f'ROS 2 rclpy/sensor_msgs/std_msgs required: {exc}\nSource /opt/ros/humble/setup.bash on Ubuntu 22.04.\n')
+        parser.exit(2, f'ROS 2 rclpy/sensor_msgs/std_msgs required: {exc}\nSource the installed ROS distribution setup.bash.\n')
     from .images import image_to_rgb
     from .detectors import HOGDetector, TFLiteDetector
     from .pipeline import Pipeline
@@ -52,6 +52,7 @@ def main(argv=None):
             self.pipelines = []
             self.publishers_by_drone = {}
             self.camera_subscriptions = []
+            self.health = {}
             qos = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
             detector = None
             for drone,topic in zip(args.drone_ids,args.camera_topics):
@@ -61,6 +62,7 @@ def main(argv=None):
                                     args.consecutive,args.max_frame_age)
                 self.pipelines.append(pipeline)
                 self.publishers_by_drone[drone] = self.create_publisher(String, f'/{drone}/detections', 10)
+                self.health[drone] = self.create_publisher(Float64, f"/{drone}/inference_stamp", 1)
                 def receive(msg, pipeline=pipeline):
                     try:
                         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
@@ -79,7 +81,10 @@ def main(argv=None):
                     msg.data = json.dumps(event, allow_nan=False, separators=(',',':'))
                     self.publishers_by_drone[pipeline.drone_id].publish(msg)
                     self.get_logger().info(f'{pipeline.drone_id} sequence={event["sequence"]} capture={event["stamp"]:.6f} emit={now:.6f}')
+                if pipeline.completed_stamp is not None:
+                    self.health[pipeline.drone_id].publish(Float64(data=pipeline.completed_stamp))
                 if pipeline.last_error:
+                    self.health[pipeline.drone_id].publish(Float64(data=float("nan")))
                     self.get_logger().error(pipeline.last_error, throttle_duration_sec=5.)
                     pipeline.last_error = None
 

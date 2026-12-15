@@ -15,7 +15,14 @@ if [[ ${1:-} == --laptop ]]; then
   shift
 fi
 [[ ${1:-} != --headless ]] || { HEADLESS=1; shift; }
-[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --laptop]\n' >&2; exit 2; }
+mission_args=()
+config_path=""
+if (( full_mission )) && [[ ${1:-} == --config && $# == 2 ]]; then
+  config_path=$(realpath -e -- "$2")
+  mission_args=(--config "$config_path")
+  shift 2
+fi
+[[ $# == 0 ]] || { printf 'Usage: bash scripts/run_sim.sh [--headless | --laptop [--config FILE]]\n' >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf 'Run on Ubuntu Linux, not native Windows.\n' >&2; exit 1; }
 source "$ROOT/scripts/platform.sh"
 [[ -f /opt/ros/$distro/setup.bash ]] || { echo "ROS 2 $distro missing." >&2; exit 1; }
@@ -29,10 +36,40 @@ for tool in gz ros2 setsid flock mavproxy.py python3; do command -v "$tool" >/de
 AP=$PREFIX/sources/ardupilot
 BIN=$AP/build/sitl/bin/arducopter
 [[ -x $BIN && -f $PREFIX/plugin-build/libArduPilotPlugin.so ]] || { printf 'Run setup_ubuntu.sh first.\n' >&2; exit 1; }
+# All runs use the same simulator ports, even with separate output directories.
+exec 7>>"$PREFIX/simulator.lock"
+flock -n 7 || { echo 'Another simulator owns the prefix.' >&2; exit 1; }
+if (( full_mission )); then
+  landing_budget=$(python - "$config_path" <<'PY'
+import math, sys
+from swarm_search.cli import load_config
+mission, _, runtime = load_config(sys.argv[1] or None)
+if (runtime.endpoint_1, runtime.endpoint_2) != ("udpin:127.0.0.1:14550", "udpin:127.0.0.1:14560"):
+    raise SystemExit("Laptop launcher requires the two simulator loopback endpoints")
+print(math.ceil(mission.land_timeout) + 5)
+PY
+  )
+fi
+python3 - <<'PY'
+import socket
+for kind, ports in ((socket.SOCK_STREAM, (5760, 5770)), (socket.SOCK_DGRAM, (9002, 9012, 14550, 14560))):
+    for port in ports:
+        with socket.socket(socket.AF_INET, kind) as probe:
+            if kind == socket.SOCK_STREAM:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise SystemExit(f"Simulator loopback port {port} unavailable: {exc}")
+PY
 # Avoid cross-talk with unrelated local Gazebo simulations.
 export GZ_PARTITION=${GZ_PARTITION:-two_drone_search_${USER}_$$}
 export GZ_VERSION=$gazebo
 export GZ_SIM_SYSTEM_PLUGIN_PATH="$PREFIX/plugin-build:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
+if [[ $distro == jazzy ]]; then
+  check_jazzy_sources || exit 1
+  ros2 pkg prefix ros_gz_bridge >/dev/null || exit 1
+fi
 mkdir -p "$RUN"
 RUN=$(cd "$RUN" && pwd)
 export GZ_SIM_RESOURCE_PATH="$RUN/models:${GZ_SIM_RESOURCE_PATH:-}"
@@ -48,9 +85,16 @@ mkdir -p "$RUN/logs" "$RUN/sitl_1" "$RUN/sitl_2"
 pids=()
 mission_pid=
 cleanup() {
-  trap - EXIT INT TERM
+  trap - EXIT
+  trap '' INT TERM
   if [[ -n $mission_pid ]]; then
     kill -TERM "$mission_pid" 2>/dev/null || true
+    deadline=$((SECONDS + landing_budget))
+    while kill -0 "$mission_pid" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.25; done
+    if kill -0 "$mission_pid" 2>/dev/null; then
+      echo "Coordinator exceeded landing deadline; landing unconfirmed" >&2
+      kill -KILL -- "-$mission_pid" 2>/dev/null || true
+    fi
     wait "$mission_pid" 2>/dev/null || true
   fi
   for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
@@ -115,7 +159,7 @@ if (( full_mission )); then
   for pid in "${pids[@]}"; do
     kill -0 "$pid" || { echo "A simulator component exited during startup; see $RUN/logs" >&2; exit 1; }
   done
-  start mission "$ROOT" python -m swarm_search run
+  start mission "$ROOT" python -m swarm_search run "${mission_args[@]}"
   mission_pid=${pids[-1]}
   unset 'pids[-1]'
   printf 'Mission started. Dashboard http://127.0.0.1:8080/ | Ctrl-C requests landing.\n'
@@ -126,6 +170,10 @@ while :; do
     result=0
     wait "$mission_pid" || result=$?
     mission_pid=
+    if (( result != 0 )) && ! grep -Fq 'Final mission status:' "$RUN/logs/mission.log"; then
+      echo "Coordinator exited without a final landing report; keeping physics alive for ${landing_budget}s" >&2
+      sleep "$landing_budget"
+    fi
     exit "$result"
   fi
   for pid in "${pids[@]}"; do

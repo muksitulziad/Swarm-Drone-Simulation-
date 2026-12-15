@@ -75,6 +75,20 @@ class MissionTests(unittest.TestCase):
         m.step(4)
         self.assertIn('position', m.failure)
 
+    def test_failed_land_send_keeps_physics_window_until_disarm_or_deadline(self):
+        client = FakeClient()
+        client.data.armed = True
+        def unavailable(*args, **kwargs):
+            raise OSError("loopback closed")
+        client.command = unavailable
+        mission = Mission("drone_1", client, MissionConfig(land_timeout=2))
+        mission.stop(1., "shutdown")
+        mission.step(2.)
+        self.assertEqual(mission.state, "landing")
+        mission.step(3.1)
+        self.assertEqual(mission.state, "failed")
+        self.assertIn("landing unconfirmed", mission.failure)
+
     def test_landing_waits_for_command_ack_and_then_fails_bounded(self):
         c = FakeClient(); m = Mission('drone_1', c)
         m.state = 'search'; m.started = 0; m.deadline = 100

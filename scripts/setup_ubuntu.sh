@@ -17,6 +17,17 @@ if [[ ${1:-} == --install-deps && $distro == lyrical ]]; then
     git build-essential cmake pkg-config python3-dev python3-venv python3-pip python3-numpy python3-opencv \
     python3-lxml python3-yaml python3-pexpect python3-setuptools python3-psutil gawk ccache rapidjson-dev \
     libopencv-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libxml2-dev libxslt1-dev
+elif [[ ${1:-} == --install-deps && $distro == jazzy ]]; then
+  [[ -r /opt/ros/jazzy/setup.bash ]] || { echo "Install ROS Jazzy for Noble first." >&2; exit 1; }
+  packages=(ros-jazzy-ros-gz-bridge ros-jazzy-cv-bridge libgz-sim8-dev git build-essential cmake pkg-config
+    python3-dev python3-venv python3-numpy python3-opencv python3-lxml python3-yaml python3-pexpect
+    python3-setuptools python3-psutil gawk ccache rapidjson-dev libopencv-dev libgstreamer1.0-dev
+    libgstreamer-plugins-base1.0-dev libxml2-dev libxslt1-dev)
+  plan=$(LC_ALL=C apt-get -s --no-remove --no-install-recommends install "${packages[@]}") || exit 1
+  printf '%s\n' "$plan"
+  if ! grep -Fq '0 upgraded, 0 newly installed' <<<"$plan"; then
+    sudo apt-get --no-remove --no-install-recommends install "${packages[@]}"
+  fi
 elif [[ ${1:-} == --install-deps ]]; then
   sudo apt-get update
   sudo apt-get -y --no-remove install ca-certificates curl software-properties-common
@@ -86,7 +97,17 @@ if [[ ! -e $PREFIX/venv ]]; then /usr/bin/python3 -m venv --system-site-packages
 # ROS rclpy and cv_bridge remain visible through system-site-packages.
 source "$PREFIX/venv/bin/activate"
 python -c 'import rclpy; from sensor_msgs.msg import Image; Image.__class__.__import_type_support__()'
-if [[ $distro == lyrical ]]; then
+if [[ $distro == jazzy ]]; then
+  python - "$PREFIX/venv" <<'PY'
+from pathlib import Path
+import sys
+if sys.version_info[:2] != (3, 12) or Path(sys.prefix).resolve() != Path(sys.argv[1]).resolve() or sys.base_prefix != '/usr':
+    raise SystemExit('Expected the dedicated Ubuntu system-Python 3.12 venv')
+PY
+  python -m pip install -c "$ROOT/config/noble-constraints.txt" --only-binary=ai-edge-litert ai-edge-litert empy pexpect future lxml dronecan pymavlink MAVProxy
+  python -m pip install -c "$ROOT/config/noble-constraints.txt" -e "$ROOT[flight]"
+  python -c 'import cv2, numpy as np, rclpy; from cv_bridge import CvBridge; a=np.zeros((4,4,3), np.uint8); b=CvBridge(); assert np.array_equal(b.imgmsg_to_cv2(b.cv2_to_imgmsg(a,"rgb8")),a); cv2.cvtColor(a, cv2.COLOR_RGB2GRAY)'
+elif [[ $distro == lyrical ]]; then
   python -c 'import sys, cv2; assert sys.version_info[:2] == (3,14)'
   python -m pip install --only-binary=ai-edge-litert -c "$ROOT/config/resolute-constraints.txt" ai-edge-litert 'empy==3.3.4' pexpect future lxml dronecan pymavlink MAVProxy
 else
@@ -95,7 +116,7 @@ fi
 (cd "$PREFIX/sources/ardupilot" && ./waf configure --board sitl && ./waf copter -j "$JOBS")
 if [[ $distro == lyrical ]]; then
   python -m pip install -c "$ROOT/config/resolute-constraints.txt" -e "$ROOT[flight]"
-else
+elif [[ $distro == humble ]]; then
   python -m pip install -c "$ROOT/config/jammy-constraints.txt" -e "$ROOT[flight,vision]"
 fi
 python "$ROOT/scripts/download_detector.py" --output "$PREFIX/models/efficientdet_lite0.tflite" --verify-inference
